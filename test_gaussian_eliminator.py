@@ -2,7 +2,7 @@ import unittest
 import numpy as np
 import os
 
-from elim import GaussianEliminator
+from elim import GaussianEliminator, format_command
 
 
 class TestGaussianEliminator(unittest.TestCase):
@@ -36,6 +36,19 @@ class TestGaussianEliminator(unittest.TestCase):
 
         expected = np.array([[2.0, 1.0], [0.0, 1.0]])
         np.testing.assert_array_equal(m.matrix, expected)
+
+    def test_pivot(self):
+        m = GaussianEliminator(self.matrix)
+        m.pivot(0, 0)
+
+        expected = np.array([[1.0, 0.5], [4.0, 3.0]])
+        np.testing.assert_array_equal(m.matrix, expected)
+
+    def test_pivot_zero_raises(self):
+        m = GaussianEliminator(self.matrix)
+        m.add(-2, 0, 1)  # row 1 becomes [0, 1]
+        with self.assertRaises(ValueError):
+            m.pivot(1, 0)
 
     # ---------------------------------------------------------
     # Timeline Invariants
@@ -109,10 +122,19 @@ class TestGaussianEliminator(unittest.TestCase):
 
         m.undo()
 
-        snapshots = m.history.replay()
+        entries = m.history.replay()
 
         # Replay should NOT include scale step
-        self.assertEqual(len(snapshots), 2)
+        self.assertEqual(len(entries), 2)
+
+    def test_undo_at_start_returns_false(self):
+        m = GaussianEliminator(self.matrix)
+        self.assertFalse(m.history.undo())
+
+    def test_redo_at_end_returns_false(self):
+        m = GaussianEliminator(self.matrix)
+        m.swap(0, 1)
+        self.assertFalse(m.history.redo())
 
     # ---------------------------------------------------------
     # Matrix Consistency Invariant
@@ -124,10 +146,47 @@ class TestGaussianEliminator(unittest.TestCase):
         m.swap(0, 1)
         m.scale(0, 0.5)
 
-        snapshots = m.history.replay()
-        last_snapshot = snapshots[-1]
+        entries = m.history.replay()
+        last_snapshot, _ = entries[-1]
 
         np.testing.assert_array_equal(m.matrix, last_snapshot)
+
+    # ---------------------------------------------------------
+    # Replay Command Annotations
+    # ---------------------------------------------------------
+
+    def test_replay_initial_entry_has_no_command(self):
+        m = GaussianEliminator(self.matrix)
+        m.swap(0, 1)
+
+        entries = m.history.replay()
+        _, cmd = entries[0]
+        self.assertIsNone(cmd)
+
+    def test_replay_entries_have_commands(self):
+        m = GaussianEliminator(self.matrix)
+        m.swap(0, 1)
+        m.scale(0, 0.5)
+
+        entries = m.history.replay()
+        self.assertEqual(len(entries), 3)
+
+        _, cmd1 = entries[1]
+        self.assertEqual(cmd1["op"], "swap")
+
+        _, cmd2 = entries[2]
+        self.assertEqual(cmd2["op"], "scale")
+
+    def test_format_command_swap(self):
+        self.assertEqual(format_command({"op": "swap", "r1": 0, "r2": 1}), "R1 <-> R2")
+
+    def test_format_command_scale(self):
+        desc = format_command({"op": "scale", "row": 0, "scalar": 0.5})
+        self.assertEqual(desc, "R1 := 0.5*R1")
+
+    def test_format_command_add(self):
+        desc = format_command({"op": "add", "scalar": -2, "src": 0, "target": 1})
+        self.assertEqual(desc, "R2 := -2*R1 + R2")
 
     # ---------------------------------------------------------
     # Persistence Invariants
@@ -154,6 +213,81 @@ class TestGaussianEliminator(unittest.TestCase):
         np.testing.assert_array_equal(m.matrix, m2.matrix)
 
         # Cleanup file after test
+        path = f"./history/{filename}.json"
+        if os.path.exists(path):
+            os.remove(path)
+
+    def test_save_and_load_preserves_cursor(self):
+        """Cursor position must survive serialization round-trip."""
+        filename = "unit_test_cursor"
+
+        m = GaussianEliminator(self.matrix)
+        m.swap(0, 1)
+        m.scale(0, 0.5)
+        m.add(-2, 0, 1)
+        m.undo()
+        m.undo()  # cursor at step 1 (after swap only)
+
+        saved_cursor = m.history._cursor
+        saved_matrix = m.matrix.copy()
+
+        m.save(filename)
+
+        m2 = GaussianEliminator(self.matrix)
+        m2.load(filename)
+
+        self.assertEqual(m2.history._cursor, saved_cursor)
+        np.testing.assert_array_equal(m2.matrix, saved_matrix)
+
+        # Redo should still work after load
+        self.assertTrue(m2.history.redo())
+
+        path = f"./history/{filename}.json"
+        if os.path.exists(path):
+            os.remove(path)
+
+    def test_save_and_load_preserves_redo_after_undo(self):
+        """Forward history must survive save/load so redo works."""
+        filename = "unit_test_redo"
+
+        m = GaussianEliminator(self.matrix)
+        m.swap(0, 1)
+        m.scale(0, 0.5)
+        m.undo()
+
+        m.save(filename)
+
+        m2 = GaussianEliminator(self.matrix)
+        m2.load(filename)
+
+        # redo should restore the scale
+        self.assertTrue(m2.history.redo())
+        expected = np.array([[2.0, 1.5], [2.0, 1.0]])
+        np.testing.assert_array_equal(m2.matrix, expected)
+
+        path = f"./history/{filename}.json"
+        if os.path.exists(path):
+            os.remove(path)
+
+    def test_save_and_load_preserves_commands(self):
+        """Commands must survive serialization for replay annotations."""
+        filename = "unit_test_commands"
+
+        m = GaussianEliminator(self.matrix)
+        m.swap(0, 1)
+        m.add(-0.5, 0, 1)
+
+        m.save(filename)
+
+        m2 = GaussianEliminator(self.matrix)
+        m2.load(filename)
+
+        entries = m2.history.replay()
+        self.assertEqual(len(entries), 3)
+        self.assertIsNone(entries[0][1])
+        self.assertEqual(entries[1][1]["op"], "swap")
+        self.assertEqual(entries[2][1]["op"], "add")
+
         path = f"./history/{filename}.json"
         if os.path.exists(path):
             os.remove(path)

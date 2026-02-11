@@ -49,11 +49,17 @@ class CommandHistory:
 
     # ---------------------------------------------------------
 
-    def replay(self) -> List[np.ndarray]:
+    def replay(self) -> List[tuple[np.ndarray, Dict[str, Any] | None]]:
         """
-        Return snapshots from initial state up to the current cursor.
+        Return (snapshot, command) pairs from initial state up to the
+        current cursor.  The first entry has command=None (initial state).
         """
-        return [snap.copy() for snap in self._snapshots[: self._cursor + 1]]
+        result: List[tuple[np.ndarray, Dict[str, Any] | None]] = [
+            (self._snapshots[0].copy(), None)
+        ]
+        for i in range(1, self._cursor + 1):
+            result.append((self._snapshots[i].copy(), self._commands[i - 1]))
+        return result
 
     # ---------------------------------------------------------
     # Persistence
@@ -66,6 +72,7 @@ class CommandHistory:
         data = {
             "commands": self._commands,
             "snapshots": [s.tolist() for s in self._snapshots],
+            "cursor": self._cursor,
         }
 
         with open(path, "w") as f:
@@ -81,7 +88,19 @@ class CommandHistory:
 
         self._commands = data["commands"]
         self._snapshots = [np.array(s, dtype=np.float64) for s in data["snapshots"]]
-        self._cursor = len(self._snapshots) - 1
+        self._cursor = data.get("cursor", len(self._snapshots) - 1)
+
+
+def format_command(cmd: Dict[str, Any]) -> str:
+    """Human-readable description of a row operation command."""
+    op = cmd["op"]
+    if op == "swap":
+        return f"R{cmd['r1']+1} <-> R{cmd['r2']+1}"
+    elif op == "scale":
+        return f"R{cmd['row']+1} := {cmd['scalar']}*R{cmd['row']+1}"
+    elif op == "add":
+        return f"R{cmd['target']+1} := {cmd['scalar']}*R{cmd['src']+1} + R{cmd['target']+1}"
+    return str(cmd)
 
 
 class GaussianEliminator:
@@ -126,7 +145,9 @@ class GaussianEliminator:
         mat = self.matrix
         mat[[r1, r2]] = mat[[r2, r1]]
         self._clean(mat)
-        self.history.record(mat, {"op": "swap", "r1": r1, "r2": r2})
+        cmd = {"op": "swap", "r1": r1, "r2": r2}
+        self.history.record(mat, cmd)
+        print(format_command(cmd))
 
     def scale(self, row: int, scalar: float) -> None:
         if abs(scalar) <= self.epsilon:
@@ -134,7 +155,9 @@ class GaussianEliminator:
         mat = self.matrix
         mat[row] *= scalar
         self._clean(mat)
-        self.history.record(mat, {"op": "scale", "row": row, "scalar": scalar})
+        cmd = {"op": "scale", "row": row, "scalar": scalar}
+        self.history.record(mat, cmd)
+        print(format_command(cmd))
 
     def add(self, scalar: float, src: int, target: int) -> None:
         if abs(scalar) <= self.epsilon:
@@ -142,9 +165,9 @@ class GaussianEliminator:
         mat = self.matrix
         mat[target] += scalar * mat[src]
         self._clean(mat)
-        self.history.record(
-            mat, {"op": "add", "scalar": scalar, "src": src, "target": target}
-        )
+        cmd = {"op": "add", "scalar": scalar, "src": src, "target": target}
+        self.history.record(mat, cmd)
+        print(format_command(cmd))
 
     def pivot(self, row: int, col: int) -> None:
         val = self.matrix[row, col]
@@ -165,15 +188,18 @@ class GaussianEliminator:
     def replay(self) -> None:
         """
         Pretty-print the entire timeline from initial state
-        to current state.
+        to current state, showing the command applied at each step.
         """
-        print("\nReplay snapshots:")
+        print("\nReplay:")
 
-        snapshots = self.history.replay()
+        entries = self.history.replay()
 
-        for step, snap in enumerate(snapshots):
-            print(f"\nStep {step}")
-            # Temporarily format snapshot using same pretty logic
+        for step, (snap, cmd) in enumerate(entries):
+            if cmd is None:
+                print(f"\nStep {step}  (initial)")
+            else:
+                print(f"\nStep {step}  {format_command(cmd)}")
+
             rows, cols = snap.shape
             formatted = [[f"{v:.4f}" for v in row] for row in snap]
 
