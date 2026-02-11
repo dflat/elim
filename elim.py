@@ -1,37 +1,45 @@
 from __future__ import annotations
 import numpy as np
+from typing import List, Dict, Any
 
 
 class GaussianEliminator:
     """
-    Interactive Gaussian Elimination helper using NumPy.
-
-    Supports manual row operations and automatic RREF reduction.
+    Interactive Gaussian Elimination with command buffering,
+    undo/redo capability, and replay support.
 
     Parameters
     ----------
     matrix_str : str
-        Space-delimited, newline-separated matrix representation.
-    epsilon : float, optional
-        Threshold below which floating-point values are treated as zero.
+        Space-delimited, newline-separated matrix.
+    epsilon : float
+        Threshold for floating-point zeroing.
     """
+
+    # ==============================================================
+    # Initialization
+    # ==============================================================
 
     def __init__(self, matrix_str: str, epsilon: float = 1e-10) -> None:
         self.epsilon: float = float(epsilon)
-
         self.matrix: np.ndarray = self._parse_matrix(matrix_str)
         self.rows, self.cols = self.matrix.shape
 
         self._clean()
+
+        # Command system
+        self._history: List[np.ndarray] = [self.matrix.copy()]
+        self._commands: List[Dict[str, Any]] = []
+        self._cursor: int = 0
+
         print("Initialized Matrix:")
         print(self)
 
-    # ------------------------------------------------------------------
+    # ==============================================================
     # Internal Utilities
-    # ------------------------------------------------------------------
+    # ==============================================================
 
     def _parse_matrix(self, matrix_str: str) -> np.ndarray:
-        """Parse string input into a rectangular NumPy array."""
         try:
             rows = [
                 [float(x) for x in line.split()]
@@ -40,72 +48,65 @@ class GaussianEliminator:
             ]
         except ValueError as exc:
             raise ValueError(
-                "Invalid matrix format. Use space-separated numbers and newline-separated rows."
+                "Invalid matrix format. Use space-separated numbers."
             ) from exc
 
         if not rows:
             raise ValueError("Matrix cannot be empty.")
 
-        row_lengths = {len(r) for r in rows}
-        if len(row_lengths) != 1:
-            raise ValueError("All rows must have the same number of columns.")
+        lengths = {len(r) for r in rows}
+        if len(lengths) != 1:
+            raise ValueError("All rows must have same column count.")
 
         return np.array(rows, dtype=np.float64)
 
     def _validate_row(self, row: int) -> None:
         if not (0 <= row < self.rows):
-            raise IndexError(f"Row index {row} out of bounds (0–{self.rows - 1}).")
+            raise IndexError(f"Row index {row} out of bounds.")
 
     def _validate_col(self, col: int) -> None:
         if not (0 <= col < self.cols):
-            raise IndexError(f"Column index {col} out of bounds (0–{self.cols - 1}).")
+            raise IndexError(f"Column index {col} out of bounds.")
 
     def _clean(self) -> None:
-        """Apply epsilon threshold and eliminate negative zeros."""
         mask = np.abs(self.matrix) <= self.epsilon
         self.matrix[mask] = 0.0
         self.matrix[self.matrix == -0.0] = 0.0
+
+    def _truncate_forward_history(self) -> None:
+        if self._cursor < len(self._history) - 1:
+            self._history = self._history[: self._cursor + 1]
+            self._commands = self._commands[: self._cursor]
+
+    def _record(self, command: Dict[str, Any]) -> None:
+        self._truncate_forward_history()
+        self._history.append(self.matrix.copy())
+        self._commands.append(command)
+        self._cursor += 1
 
     def _print_step(self, message: str) -> None:
         print(f"\n--- {message} ---")
         print(self)
 
-    # ------------------------------------------------------------------
-    # Public Row Operations
-    # ------------------------------------------------------------------
+    # ==============================================================
+    # Public Row Operations (No Chaining)
+    # ==============================================================
 
-    def swap(self, r1: int, r2: int) -> GaussianEliminator:
-        """
-        Swap two rows.
-
-        Parameters
-        ----------
-        r1 : int
-            First row index.
-        r2 : int
-            Second row index.
-        """
+    def swap(self, r1: int, r2: int) -> None:
         self._validate_row(r1)
         self._validate_row(r2)
 
         if r1 == r2:
-            return self
+            return
 
         self.matrix[[r1, r2]] = self.matrix[[r2, r1]]
+        self._clean()
+
+        cmd = {"op": "swap", "r1": r1, "r2": r2}
+        self._record(cmd)
         self._print_step(f"Swap: R{r1} <-> R{r2}")
-        return self
 
-    def scale(self, row: int, scalar: float) -> GaussianEliminator:
-        """
-        Scale a row by a nonzero scalar.
-
-        Parameters
-        ----------
-        row : int
-            Row index.
-        scalar : float
-            Multiplicative factor.
-        """
+    def scale(self, row: int, scalar: float) -> None:
         self._validate_row(row)
 
         if abs(scalar) <= self.epsilon:
@@ -113,105 +114,85 @@ class GaussianEliminator:
 
         self.matrix[row] *= scalar
         self._clean()
+
+        cmd = {"op": "scale", "row": row, "scalar": scalar}
+        self._record(cmd)
         self._print_step(f"Scale: R{row} = {scalar:.4g} * R{row}")
-        return self
 
-    def add(self, scalar: float, src_row: int, target_row: int) -> GaussianEliminator:
-        """
-        Perform row addition:
-
-            R_target = scalar * R_src + R_target
-
-        Parameters
-        ----------
-        scalar : float
-            Multiplicative factor for source row.
-        src_row : int
-            Source row index.
-        target_row : int
-            Target row index.
-        """
+    def add(self, scalar: float, src_row: int, target_row: int) -> None:
         self._validate_row(src_row)
         self._validate_row(target_row)
 
         if abs(scalar) <= self.epsilon:
-            return self  # No-op
+            return
 
         self.matrix[target_row] += scalar * self.matrix[src_row]
         self._clean()
 
+        cmd = {
+            "op": "add",
+            "scalar": scalar,
+            "src": src_row,
+            "target": target_row,
+        }
+        self._record(cmd)
         self._print_step(f"Add: R{target_row} = {scalar:.4g}R{src_row} + R{target_row}")
-        return self
 
-    def pivot(self, row: int, col: int) -> GaussianEliminator:
-        """
-        Normalize the pivot entry at (row, col) to 1.
-
-        Parameters
-        ----------
-        row : int
-            Row index of pivot.
-        col : int
-            Column index of pivot.
-        """
+    def pivot(self, row: int, col: int) -> None:
         self._validate_row(row)
         self._validate_col(col)
 
         pivot_val = self.matrix[row, col]
 
         if abs(pivot_val) <= self.epsilon:
-            raise ValueError(
-                f"Pivot at ({row}, {col}) is zero (within epsilon). Cannot pivot."
-            )
+            raise ValueError("Pivot element is zero within epsilon.")
 
         print(f"\n(Pivoting on entry ({row}, {col}) = {pivot_val:.4g})")
-        return self.scale(row, 1.0 / pivot_val)
+        self.scale(row, 1.0 / pivot_val)
 
-    # ------------------------------------------------------------------
-    # Automatic RREF
-    # ------------------------------------------------------------------
+    # ==============================================================
+    # Undo / Redo / Replay
+    # ==============================================================
 
-    def solve_auto(self) -> GaussianEliminator:
-        """
-        Perform automatic Reduced Row Echelon Form (RREF)
-        using partial pivoting.
-        """
-        print("\n=== Starting Automatic Elimination ===")
+    def undo(self) -> None:
+        if self._cursor == 0:
+            print("\nNothing to undo.")
+            return
 
-        pivot_row = 0
+        self._cursor -= 1
+        self.matrix = self._history[self._cursor].copy()
 
-        for col in range(self.cols):
-            if pivot_row >= self.rows:
-                break
+        print("\n--- Undo ---")
+        print(self)
 
-            column_slice = self.matrix[pivot_row:, col]
-            max_idx = np.argmax(np.abs(column_slice))
-            candidate_row = int(pivot_row + max_idx)
+    def redo(self) -> None:
+        if self._cursor >= len(self._history) - 1:
+            print("\nNothing to redo.")
+            return
 
-            if abs(self.matrix[candidate_row, col]) <= self.epsilon:
-                continue
+        self._cursor += 1
+        self.matrix = self._history[self._cursor].copy()
 
-            if candidate_row != pivot_row:
-                self.swap(pivot_row, candidate_row)
+        print("\n--- Redo ---")
+        print(self)
 
-            self.pivot(pivot_row, col)
+    def replay(self) -> None:
+        print("\n=== Replaying Command History ===")
+        self.matrix = self._history[0].copy()
+        print("\nInitial State:")
+        print(self)
 
-            # Vectorized elimination
-            for r in range(self.rows):
-                if r == pivot_row:
-                    continue
-                factor = self.matrix[r, col]
-                if abs(factor) > self.epsilon:
-                    self.add(-factor, pivot_row, r)
+        for i, cmd in enumerate(self._commands):
+            self.matrix = self._history[i + 1].copy()
+            print(f"\nStep {i + 1}: {cmd}")
+            print(self)
 
-            pivot_row += 1
+        self._cursor = len(self._history) - 1
+        print("\n=== Replay Complete ===")
 
-        print("\n=== Elimination Complete ===")
-        return self
-
-    # ------------------------------------------------------------------
+    # ==============================================================
     # Pretty Printing
-    # ------------------------------------------------------------------
+    # ==============================================================
 
     def __str__(self) -> str:
         formatted = [[f"{val:.4f}" for val in row] for row in self.matrix]
