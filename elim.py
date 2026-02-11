@@ -50,7 +50,10 @@ class CommandHistory:
     # ---------------------------------------------------------
 
     def replay(self) -> List[np.ndarray]:
-        return [snap.copy() for snap in self._snapshots]
+        """
+        Return snapshots from initial state up to the current cursor.
+        """
+        return [snap.copy() for snap in self._snapshots[: self._cursor + 1]]
 
     # ---------------------------------------------------------
     # Persistence
