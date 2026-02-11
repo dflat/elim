@@ -159,8 +159,30 @@ class GaussianEliminator:
     def redo(self) -> None:
         self.history.redo()
 
-    def replay(self) -> List[np.ndarray]:
-        return self.history.replay()
+    def replay(self) -> None:
+        """
+        Pretty-print the entire timeline from initial state
+        to current state.
+        """
+        print("\nReplay snapshots:")
+
+        snapshots = self.history.replay()
+
+        for step, snap in enumerate(snapshots):
+            print(f"\nStep {step}")
+            # Temporarily format snapshot using same pretty logic
+            rows, cols = snap.shape
+            formatted = [[f"{v:.4f}" for v in row] for row in snap]
+
+            col_widths = [
+                max(len(formatted[r][c]) for r in range(rows)) for c in range(cols)
+            ]
+
+            for r in range(rows):
+                row_str = "  ".join(
+                    formatted[r][c].rjust(col_widths[c]) for c in range(cols)
+                )
+                print(f"[ {row_str} ]")
 
     # ---------------------------------------------------------
     # Persistence
@@ -171,3 +193,29 @@ class GaussianEliminator:
 
     def load(self, name: str) -> None:
         self.history.load(name)
+
+    # ---------------------------------------------------------
+    # Pretty Printing
+    # ---------------------------------------------------------
+
+    def __str__(self) -> str:
+        mat = self.matrix
+        rows, cols = mat.shape
+
+        formatted = [[f"{v:.4f}" for v in row] for row in mat]
+
+        col_widths = [
+            max(len(formatted[r][c]) for r in range(rows)) for c in range(cols)
+        ]
+
+        lines = []
+        for r in range(rows):
+            row_str = "  ".join(
+                formatted[r][c].rjust(col_widths[c]) for c in range(cols)
+            )
+            lines.append(f"[ {row_str} ]")
+
+        return "\n".join(lines)
+
+    def __repr__(self) -> str:
+        return self.__str__()
