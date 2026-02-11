@@ -95,11 +95,11 @@ def format_command(cmd: Dict[str, Any]) -> str:
     """Human-readable description of a row operation command."""
     op = cmd["op"]
     if op == "swap":
-        return f"R{cmd['r1']+1} <-> R{cmd['r2']+1}"
+        return f"R{cmd['r1'] + 1} <-> R{cmd['r2'] + 1}"
     elif op == "scale":
-        return f"R{cmd['row']+1} := {cmd['scalar']}*R{cmd['row']+1}"
+        return f"R{cmd['row'] + 1} := {cmd['scalar']}*R{cmd['row'] + 1}"
     elif op == "add":
-        return f"R{cmd['target']+1} := {cmd['scalar']}*R{cmd['src']+1} + R{cmd['target']+1}"
+        return f"R{cmd['target'] + 1} := {cmd['scalar']}*R{cmd['src'] + 1} + R{cmd['target'] + 1}"
     return str(cmd)
 
 
@@ -141,15 +141,16 @@ class GaussianEliminator:
     # Row Operations
     # ---------------------------------------------------------
 
-    def swap(self, r1: int, r2: int) -> None:
+    def swap(self, r1: int, r2: int) -> GaussianEliminator:
         mat = self.matrix
         mat[[r1, r2]] = mat[[r2, r1]]
         self._clean(mat)
         cmd = {"op": "swap", "r1": r1, "r2": r2}
         self.history.record(mat, cmd)
         print(format_command(cmd))
+        return self
 
-    def scale(self, row: int, scalar: float) -> None:
+    def scale(self, row: int, scalar: float) -> GaussianEliminator:
         if abs(scalar) <= self.epsilon:
             raise ValueError("Scale by zero.")
         mat = self.matrix
@@ -158,8 +159,9 @@ class GaussianEliminator:
         cmd = {"op": "scale", "row": row, "scalar": scalar}
         self.history.record(mat, cmd)
         print(format_command(cmd))
+        return self
 
-    def add(self, scalar: float, src: int, target: int) -> None:
+    def add(self, scalar: float, src: int, target: int) -> GaussianEliminator:
         if abs(scalar) <= self.epsilon:
             return
         mat = self.matrix
@@ -168,12 +170,14 @@ class GaussianEliminator:
         cmd = {"op": "add", "scalar": scalar, "src": src, "target": target}
         self.history.record(mat, cmd)
         print(format_command(cmd))
+        return self
 
-    def pivot(self, row: int, col: int) -> None:
+    def pivot(self, row: int, col: int) -> GaussianEliminator:
         val = self.matrix[row, col]
         if abs(val) <= self.epsilon:
             raise ValueError("Zero pivot.")
         self.scale(row, 1.0 / val)
+        return self
 
     # ---------------------------------------------------------
     # Timeline Controls
