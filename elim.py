@@ -142,6 +142,7 @@ class GaussianEliminator:
     # ---------------------------------------------------------
 
     def swap(self, r1: int, r2: int) -> GaussianEliminator:
+        r1, r2 = r1 - 1, r2 - 1
         mat = self.matrix
         mat[[r1, r2]] = mat[[r2, r1]]
         self._clean(mat)
@@ -151,6 +152,7 @@ class GaussianEliminator:
         return self
 
     def scale(self, row: int, scalar: float) -> GaussianEliminator:
+        row = row - 1
         if abs(scalar) <= self.epsilon:
             raise ValueError("Scale by zero.")
         mat = self.matrix
@@ -162,6 +164,7 @@ class GaussianEliminator:
         return self
 
     def add(self, scalar: float, src: int, target: int) -> GaussianEliminator:
+        src, target = src - 1, target - 1
         if abs(scalar) <= self.epsilon:
             return
         mat = self.matrix
@@ -173,10 +176,11 @@ class GaussianEliminator:
         return self
 
     def pivot(self, row: int, col: int) -> GaussianEliminator:
+        row, col = row - 1, col - 1
         val = self.matrix[row, col]
         if abs(val) <= self.epsilon:
             raise ValueError("Zero pivot.")
-        self.scale(row, 1.0 / val)
+        self.scale(row + 1, 1.0 / val)
         return self
 
     # ---------------------------------------------------------

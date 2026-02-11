@@ -18,13 +18,13 @@ m = GaussianEliminator("""
 
 ### Row operations
 
-All operations use 0-indexed row numbers and print what they did.
+All operations use 1-based row/column numbers and print what they did.
 
 ```python
-m.swap(0, 1)        # R1 <-> R2
-m.pivot(0, 0)       # R1 := -0.333*R1  (normalizes entry to 1)
-m.scale(1, 2)       # R2 := 2*R2
-m.add(-2, 0, 1)     # R2 := -2*R1 + R2
+m.swap(1, 2)        # R1 <-> R2
+m.pivot(1, 1)       # R1 := -0.333*R1  (normalizes entry to 1)
+m.scale(2, 2)       # R2 := 2*R2
+m.add(-2, 1, 2)     # R2 := -2*R1 + R2
 ```
 
 Read the current matrix at any time with `m.matrix` or `print(m)`.

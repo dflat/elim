@@ -18,37 +18,37 @@ class TestGaussianEliminator(unittest.TestCase):
 
     def test_swap(self):
         m = GaussianEliminator(self.matrix)
-        m.swap(0, 1)
+        m.swap(1, 2)
 
         expected = np.array([[4.0, 3.0], [2.0, 1.0]])
         np.testing.assert_array_equal(m.matrix, expected)
 
     def test_scale(self):
         m = GaussianEliminator(self.matrix)
-        m.scale(0, 0.5)
+        m.scale(1, 0.5)
 
         expected = np.array([[1.0, 0.5], [4.0, 3.0]])
         np.testing.assert_array_equal(m.matrix, expected)
 
     def test_add(self):
         m = GaussianEliminator(self.matrix)
-        m.add(-2, 0, 1)
+        m.add(-2, 1, 2)
 
         expected = np.array([[2.0, 1.0], [0.0, 1.0]])
         np.testing.assert_array_equal(m.matrix, expected)
 
     def test_pivot(self):
         m = GaussianEliminator(self.matrix)
-        m.pivot(0, 0)
+        m.pivot(1, 1)
 
         expected = np.array([[1.0, 0.5], [4.0, 3.0]])
         np.testing.assert_array_equal(m.matrix, expected)
 
     def test_pivot_zero_raises(self):
         m = GaussianEliminator(self.matrix)
-        m.add(-2, 0, 1)  # row 1 becomes [0, 1]
+        m.add(-2, 1, 2)  # row 1 becomes [0, 1]
         with self.assertRaises(ValueError):
-            m.pivot(1, 0)
+            m.pivot(2, 1)
 
     # ---------------------------------------------------------
     # Timeline Invariants
@@ -57,8 +57,8 @@ class TestGaussianEliminator(unittest.TestCase):
     def test_undo_reduces_replay_length(self):
         m = GaussianEliminator(self.matrix)
 
-        m.swap(0, 1)
-        m.scale(0, 0.5)
+        m.swap(1, 2)
+        m.scale(1, 0.5)
 
         full_length = len(m.history.replay())
         self.assertEqual(full_length, 3)
@@ -71,7 +71,7 @@ class TestGaussianEliminator(unittest.TestCase):
     def test_redo_restores_state(self):
         m = GaussianEliminator(self.matrix)
 
-        m.swap(0, 1)
+        m.swap(1, 2)
         after_swap = m.matrix.copy()
 
         m.undo()
@@ -82,8 +82,8 @@ class TestGaussianEliminator(unittest.TestCase):
     def test_undo_does_not_delete_forward_history(self):
         m = GaussianEliminator(self.matrix)
 
-        m.swap(0, 1)
-        m.scale(0, 0.5)
+        m.swap(1, 2)
+        m.scale(1, 0.5)
 
         m.undo()
 
@@ -99,13 +99,13 @@ class TestGaussianEliminator(unittest.TestCase):
     def test_new_operation_after_undo_truncates_forward_branch(self):
         m = GaussianEliminator(self.matrix)
 
-        m.swap(0, 1)
-        m.scale(0, 0.5)
+        m.swap(1, 2)
+        m.scale(1, 0.5)
 
         m.undo()  # remove scale from active timeline
 
         # New branch
-        m.add(-2, 0, 1)
+        m.add(-2, 1, 2)
 
         replay_len = len(m.history.replay())
         self.assertEqual(replay_len, 3)
@@ -117,8 +117,8 @@ class TestGaussianEliminator(unittest.TestCase):
     def test_replay_respects_cursor(self):
         m = GaussianEliminator(self.matrix)
 
-        m.swap(0, 1)
-        m.scale(0, 0.5)
+        m.swap(1, 2)
+        m.scale(1, 0.5)
 
         m.undo()
 
@@ -133,7 +133,7 @@ class TestGaussianEliminator(unittest.TestCase):
 
     def test_redo_at_end_returns_false(self):
         m = GaussianEliminator(self.matrix)
-        m.swap(0, 1)
+        m.swap(1, 2)
         self.assertFalse(m.history.redo())
 
     # ---------------------------------------------------------
@@ -143,8 +143,8 @@ class TestGaussianEliminator(unittest.TestCase):
     def test_matrix_equals_last_replay_snapshot(self):
         m = GaussianEliminator(self.matrix)
 
-        m.swap(0, 1)
-        m.scale(0, 0.5)
+        m.swap(1, 2)
+        m.scale(1, 0.5)
 
         entries = m.history.replay()
         last_snapshot, _ = entries[-1]
@@ -157,7 +157,7 @@ class TestGaussianEliminator(unittest.TestCase):
 
     def test_replay_initial_entry_has_no_command(self):
         m = GaussianEliminator(self.matrix)
-        m.swap(0, 1)
+        m.swap(1, 2)
 
         entries = m.history.replay()
         _, cmd = entries[0]
@@ -165,8 +165,8 @@ class TestGaussianEliminator(unittest.TestCase):
 
     def test_replay_entries_have_commands(self):
         m = GaussianEliminator(self.matrix)
-        m.swap(0, 1)
-        m.scale(0, 0.5)
+        m.swap(1, 2)
+        m.scale(1, 0.5)
 
         entries = m.history.replay()
         self.assertEqual(len(entries), 3)
@@ -196,8 +196,8 @@ class TestGaussianEliminator(unittest.TestCase):
         filename = "unit_test_history"
 
         m = GaussianEliminator(self.matrix)
-        m.swap(0, 1)
-        m.scale(0, 0.5)
+        m.swap(1, 2)
+        m.scale(1, 0.5)
         m.undo()  # active timeline length = 2
 
         active_len = len(m.history.replay())
@@ -222,9 +222,9 @@ class TestGaussianEliminator(unittest.TestCase):
         filename = "unit_test_cursor"
 
         m = GaussianEliminator(self.matrix)
-        m.swap(0, 1)
-        m.scale(0, 0.5)
-        m.add(-2, 0, 1)
+        m.swap(1, 2)
+        m.scale(1, 0.5)
+        m.add(-2, 1, 2)
         m.undo()
         m.undo()  # cursor at step 1 (after swap only)
 
@@ -251,8 +251,8 @@ class TestGaussianEliminator(unittest.TestCase):
         filename = "unit_test_redo"
 
         m = GaussianEliminator(self.matrix)
-        m.swap(0, 1)
-        m.scale(0, 0.5)
+        m.swap(1, 2)
+        m.scale(1, 0.5)
         m.undo()
 
         m.save(filename)
@@ -274,8 +274,8 @@ class TestGaussianEliminator(unittest.TestCase):
         filename = "unit_test_commands"
 
         m = GaussianEliminator(self.matrix)
-        m.swap(0, 1)
-        m.add(-0.5, 0, 1)
+        m.swap(1, 2)
+        m.add(-0.5, 1, 2)
 
         m.save(filename)
 
